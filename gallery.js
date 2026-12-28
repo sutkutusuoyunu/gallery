@@ -16,74 +16,112 @@ const db = getFirestore(app);
 // Hides the controls from others. firestore.rules does the real protection.
 const ADMIN_UID = 'kmNZpQn2U9UF4Sn1TlZpT4UvipV2';
 
-// Fills an element with screenshots, newest first
-export async function showShots(box, max, admin) {
+// Fills an element with entries, newest first. Text is set with textContent, never as HTML.
+export async function showShots(box, max, admin, tag) {
   try {
     const parts = [collection(db, 'gallery'), orderBy('createdAt', 'desc')];
     if (max) parts.push(limit(max));
     const snap = await getDocs(query(...parts));
-    box.textContent = snap.empty ? 'Henüz görsel eklenmedi.' : '';
-    snap.forEach(d => {
-      const link = document.createElement('a');
-      const img = document.createElement('img');
-      link.href = img.src = d.data().imageURL;
-      link.target = '_blank';
-      link.rel = 'noopener';
-      img.alt = 'galeri görseli';
-      img.loading = 'lazy';
-      link.append(img);
-      if (!admin) { box.append(link); return; }
-      const item = document.createElement('div');
-      const del = document.createElement('button');
-      del.textContent = 'Sil';
-      del.onclick = async () => {
-        if (!confirm('Bu görseli silmek istediğine emin misin?')) return;
-        try { await deleteDoc(d.ref); showShots(box, max, true); }
-        catch (e) { alert('Silinemedi: ' + e.message); }
-      };
-      item.append(link, del);
+    const all = snap.docs.map(d => ({ ref: d.ref, ...d.data() }));
+    const list = tag ? all.filter(e => e.tags?.includes(tag)) : all;
+    box.textContent = list.length ? '' : 'Henüz bir şey eklenmedi.';
+    list.forEach(e => {
+      const item = make('div', 'entry');
+      if (e.imageURL) {
+        const link = make('a');
+        const img = make('img');
+        link.href = img.src = e.imageURL;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        img.alt = 'galeri görseli';
+        img.loading = 'lazy';
+        link.append(img);
+        item.append(link);
+      }
+      if (e.text) item.append(make('p', '', e.text));
+      (e.tags || []).forEach(t => item.append(make('span', 'tag', '#' + t)));
+      if (admin) {
+        const del = make('button', '', 'Sil');
+        del.onclick = async () => {
+          if (!confirm('Silmek istediğine emin misin?')) return;
+          try { await deleteDoc(e.ref); showShots(box, max, admin, tag); }
+          catch (err) { alert('Silinemedi: ' + err.message); }
+        };
+        item.append(del);
+      }
       box.append(item);
     });
+    return all;
   } catch (e) {
     console.warn(e);
     box.textContent = 'Yüklenemedi.';
   }
 }
 
-// Gallery page: upload and delete controls for the owner account only
-export function initGallery(box, row, input, msg) {
+function make(name, cls, text) {
+  const el = document.createElement(name);
+  if (cls) el.className = cls;
+  if (text) el.textContent = text;
+  return el;
+}
+
+// Gallery page: tag filter for everyone, add and delete for the owner account only
+export function initGallery({ all, filter, admin, file, text, tags, add, msg }) {
+  let isAdmin = false, active = '';
+
+  async function refresh() {
+    const entries = await showShots(all, 0, isAdmin, active);
+    if (!entries) return;
+    const names = [...new Set(entries.flatMap(e => e.tags || []))].sort();
+    if (active && !names.includes(active)) { active = ''; return refresh(); }
+    filter.textContent = '';
+    (names.length ? ['', ...names] : []).forEach(name => {
+      const b = make('button', '', name ? '#' + name : 'Tümü');
+      b.setAttribute('aria-pressed', name === active);
+      b.onclick = () => { active = name; refresh(); };
+      filter.append(b);
+    });
+  }
+
   onAuthStateChanged(getAuth(app), user => {
-    const admin = user?.uid === ADMIN_UID;
-    row.hidden = !admin;
-    showShots(box, 0, admin);
+    isAdmin = user?.uid === ADMIN_UID;
+    admin.hidden = !isAdmin;
+    refresh();
   });
 
-  input.onchange = async () => {
-    const file = input.files[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/') || file.size > 8 * 1024 * 1024) {
+  add.onclick = async () => {
+    const picked = file.files[0];
+    const words = text.value.trim();
+    if (!picked && !words) { msg.textContent = 'Bir resim seç veya yazı yaz.'; return; }
+    if (picked && (!picked.type.startsWith('image/') || picked.size > 8 * 1024 * 1024)) {
       msg.textContent = 'En fazla 8MB bir resim seç.';
-      input.value = '';
       return;
     }
-    input.disabled = true;
+    add.disabled = true;
     msg.textContent = 'Yükleniyor...';
     try {
-      const form = new FormData();
-      form.append('file', file);
-      form.append('upload_preset', 'pictures');
-      const res = await fetch('https://api.cloudinary.com/v1_1/sa2ybt90/image/upload', { method: 'POST', body: form });
-      if (!res.ok) throw new Error('upload ' + res.status);
-      const imageURL = (await res.json()).secure_url;
-      await addDoc(collection(db, 'gallery'), { imageURL, createdAt: serverTimestamp() });
+      const entry = {
+        text: words,
+        tags: [...new Set(tags.value.split(',').map(t => t.trim().replace(/^#/, '').toLocaleLowerCase('tr')).filter(Boolean))],
+        createdAt: serverTimestamp()
+      };
+      if (picked) {
+        const form = new FormData();
+        form.append('file', picked);
+        form.append('upload_preset', 'pictures');
+        const res = await fetch('https://api.cloudinary.com/v1_1/sa2ybt90/image/upload', { method: 'POST', body: form });
+        if (!res.ok) throw new Error('upload ' + res.status);
+        entry.imageURL = (await res.json()).secure_url;
+      }
+      await addDoc(collection(db, 'gallery'), entry);
+      file.value = text.value = tags.value = '';
       msg.textContent = 'Eklendi.';
-      showShots(box, 0, true);
+      refresh();
     } catch (e) {
       console.warn(e);
-      msg.textContent = 'Yüklenemedi.';
+      msg.textContent = 'Eklenemedi.';
     } finally {
-      input.disabled = false;
-      input.value = '';
+      add.disabled = false;
     }
   };
 }
