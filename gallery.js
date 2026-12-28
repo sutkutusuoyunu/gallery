@@ -41,7 +41,16 @@ export async function showShots(box, max, admin, tag, refresh) {
         link.append(img);
         item.append(link);
       }
-      if (e.text) item.append(make('p', '', e.text));
+      if (e.text) {
+        const p = make('p', '', e.text);
+        // Short preview in the grid; click or press Enter to read it all
+        p.style.cssText = 'display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden;cursor:pointer';
+        p.tabIndex = 0;
+        p.setAttribute('role', 'button');
+        p.onclick = () => read(e.text);
+        p.onkeydown = ev => { if (ev.key === 'Enter') read(e.text); };
+        item.append(p);
+      }
       (e.tags || []).forEach(t => item.append(make('span', 'tag', '#' + t)));
       if (admin) {
         const edit = make('button', '', 'Etiketleri düzenle');
@@ -86,6 +95,25 @@ function inspect(src) {
   box.showModal();
 }
 
+// Scrollable reader. Close with the button, Esc, or a click outside.
+function read(words) {
+  const box = make('dialog');
+  box.style.cssText = 'margin:auto;padding:0;width:min(92vw,700px);max-height:85vh;color:#d8d8e0;background:#27282c;border:1px solid #55565e;border-radius:8px';
+  const inner = make('div');
+  inner.style.cssText = 'padding:18px';
+  const close = make('button', '', 'Kapat ✕');
+  close.style.cssText = 'display:block;margin-left:auto;position:sticky;top:8px';
+  close.onclick = () => box.close();
+  const p = make('p', '', words);
+  p.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere';
+  inner.append(close, p);
+  box.append(inner);
+  box.onclick = ev => { if (ev.target === box) box.close(); };
+  box.onclose = () => box.remove();
+  document.body.append(box);
+  box.showModal();
+}
+
 function make(name, cls, text) {
   const el = document.createElement(name);
   if (cls) el.className = cls;
@@ -123,6 +151,10 @@ export function initGallery({ all, filter, admin, file, text, tags, add, msg }) 
     if (!picked && !words) { msg.textContent = 'Bir resim seç veya yazı yaz.'; return; }
     if (picked && (!picked.type.startsWith('image/') || picked.size > 8 * 1024 * 1024)) {
       msg.textContent = 'En fazla 8MB bir resim seç.';
+      return;
+    }
+    if (picked && words.length > 2000) {
+      msg.textContent = 'Resimli yazı en fazla 2000 karakter olabilir.';
       return;
     }
     add.disabled = true;
