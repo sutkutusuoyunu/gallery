@@ -1,7 +1,7 @@
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, getDocs, query, orderBy, limit,
-  addDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+  addDoc, updateDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
     apiKey: "AIzaSyBafL4x-ANrbA8x9iPjIXvT57d6H0oJnuo",
@@ -17,7 +17,11 @@ const db = getFirestore(app);
 const ADMIN_UID = 'kmNZpQn2U9UF4Sn1TlZpT4UvipV2';
 
 // Fills an element with entries, newest first. Text is set with textContent, never as HTML.
-export async function showShots(box, max, admin, tag) {
+function parseTags(value) {
+  return [...new Set(value.split(',').map(t => t.trim().replace(/^#/, '').toLocaleLowerCase('tr')).filter(Boolean))];
+}
+
+export async function showShots(box, max, admin, tag, refresh) {
   try {
     const parts = [collection(db, 'gallery'), orderBy('createdAt', 'desc')];
     if (max) parts.push(limit(max));
@@ -40,6 +44,16 @@ export async function showShots(box, max, admin, tag) {
       if (e.text) item.append(make('p', '', e.text));
       (e.tags || []).forEach(t => item.append(make('span', 'tag', '#' + t)));
       if (admin) {
+        const edit = make('button', '', 'Etiketleri düzenle');
+        edit.onclick = async () => {
+          const answer = prompt('Etiketler (virgülle ayır):', (e.tags || []).join(', '));
+          if (answer === null) return;  // cancelled
+          try {
+            await updateDoc(e.ref, { tags: parseTags(answer) });
+            refresh ? refresh() : showShots(box, max, admin, tag);
+          } catch (err) { alert('Kaydedilemedi: ' + err.message); }
+        };
+        item.append(edit);
         const del = make('button', '', 'Sil');
         del.onclick = async () => {
           if (!confirm('Silmek istediğine emin misin?')) return;
@@ -84,7 +98,7 @@ export function initGallery({ all, filter, admin, file, text, tags, add, msg }) 
   let isAdmin = false, active = '';
 
   async function refresh() {
-    const entries = await showShots(all, 0, isAdmin, active);
+    const entries = await showShots(all, 0, isAdmin, active, refresh);
     if (!entries) return;
     const names = [...new Set(entries.flatMap(e => e.tags || []))].sort();
     if (active && !names.includes(active)) { active = ''; return refresh(); }
@@ -116,7 +130,7 @@ export function initGallery({ all, filter, admin, file, text, tags, add, msg }) 
     try {
       const entry = {
         text: words,
-        tags: [...new Set(tags.value.split(',').map(t => t.trim().replace(/^#/, '').toLocaleLowerCase('tr')).filter(Boolean))],
+        tags: parseTags(tags.value),
         createdAt: serverTimestamp()
       };
       if (picked) {
