@@ -31,8 +31,7 @@ export async function showShots(box, max, admin, tag) {
         const link = make('a');
         const img = make('img');
         link.href = img.src = e.imageURL;
-        link.target = '_blank';
-        link.rel = 'noopener';
+        link.onclick = ev => { ev.preventDefault(); inspect(img.src); };
         img.alt = 'galeri görseli';
         img.loading = 'lazy';
         link.append(img);
@@ -56,6 +55,21 @@ export async function showShots(box, max, admin, tag) {
     console.warn(e);
     box.textContent = 'Yüklenemedi.';
   }
+}
+
+// Full-size viewer. Click anywhere or press Esc to close.
+function inspect(src) {
+  const box = make('dialog');
+  box.style.cssText = 'margin:auto;padding:0;border:0;background:none;max-width:95vw;max-height:95vh;overflow:hidden;cursor:zoom-out';
+  const img = make('img');
+  img.src = src;
+  img.alt = 'galeri görseli';
+  img.style.cssText = 'display:block;max-width:95vw;max-height:95vh';
+  box.append(img);
+  box.onclick = () => box.close();
+  box.onclose = () => box.remove();
+  document.body.append(box);
+  box.showModal();
 }
 
 function make(name, cls, text) {
