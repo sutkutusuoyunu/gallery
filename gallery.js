@@ -34,8 +34,10 @@ export async function showShots(box, max, admin, tag, refresh) {
       if (e.imageURL) {
         const link = make('a');
         const img = make('img');
-        link.href = img.src = e.imageURL;
-        link.onclick = ev => { ev.preventDefault(); inspect(img.src); };
+        link.href = e.imageURL;
+        // Small, auto-format copy from Cloudinary for the grid
+        img.src = e.imageURL.replace('/image/upload/', '/image/upload/f_auto,q_auto,c_limit,w_500/');
+        link.onclick = ev => { ev.preventDefault(); inspect(link.href.replace('/image/upload/', '/image/upload/f_auto,q_auto/')); };
         img.alt = 'galeri görseli';
         img.loading = 'lazy';
         link.append(img);
